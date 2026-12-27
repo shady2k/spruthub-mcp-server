@@ -1,239 +1,54 @@
 # Spruthub MCP Server
 
-[![npm version](https://badge.fury.io/js/spruthub-mcp-server.svg)](https://badge.fury.io/js/spruthub-mcp-server)
-[![npm](https://img.shields.io/npm/dm/spruthub-mcp-server.svg)](https://www.npmjs.com/package/spruthub-mcp-server)
-
-A Model Context Protocol (MCP) server for controlling [Sprut.hub](https://spruthub.ru/) smart home devices. This server provides Claude and other MCP-compatible clients with dynamic access to the complete Sprut.hub JSON-RPC API through schema autodiscovery.
-
-## Features
-
-- **Dynamic API Discovery** - Automatically discovers and exposes all available Spruthub JSON-RPC methods
-- **Schema Validation** - Built-in parameter validation and documentation for all API methods
-- **Full API Coverage** - Access to all Spruthub functionality including devices, rooms, scenarios, and system administration
-- **WebSocket Connection** - Secure connection to Spruthub server with authentication
-- **Method Categories** - Organized API methods by category (hub, accessory, scenario, room, system)
-- **Real-time Schema Updates** - Schema information updated with spruthub-client library versions
-- **Structured Responses** - JSON-formatted responses optimized for AI integration
+Control Sprut.hub through MCP using either local stdio or stateless Streamable HTTP. Both transports expose the same tools.
 
 ## Installation
 
-### Using npx (Recommended)
+Requires Node.js 22.7.5 or later. Install a specific release and invoke its bin directly:
 
-Run the MCP server directly using npx:
-
-```bash
-npx spruthub-mcp-server
+```sh
+npm install --global spruthub-mcp-server@1.4.0
+spruthub-mcp-server
 ```
 
-### Using Claude Desktop
+For a source checkout, use `npm ci` followed by `npm start`. Supply credentials through the service environment or a secret store.
 
-Add to your Claude Desktop MCP settings:
+## Sprut.hub connection
 
-```json
-{
-  "mcpServers": {
-    "spruthub": {
-      "command": "npx",
-      "args": ["spruthub-mcp-server"],
-      "env": {
-        "SPRUTHUB_WS_URL": "wss://your-spruthub-server.com/ws",
-        "SPRUTHUB_EMAIL": "your-email@example.com",
-        "SPRUTHUB_PASSWORD": "your-password",
-        "SPRUTHUB_SERIAL": "your-device-serial"
-      }
-    }
-  }
-}
-```
+| Variable | Meaning |
+| --- | --- |
+| `SPRUTHUB_WS_URL` | WebSocket URL of the hub. |
+| `SPRUTHUB_TOKEN` | Local WebSocket token. With this set, cloud email and password are unnecessary. |
+| `SPRUTHUB_SERIAL` | Optional in token mode. If omitted, discovered using `hub.list`. |
+| `SPRUTHUB_EMAIL`, `SPRUTHUB_PASSWORD` | Cloud login credentials. Cloud login requires both and `SPRUTHUB_SERIAL`. |
+| `SPRUTHUB_ENABLE_ADMIN` | Set to `true` to expose every method in the client schema, including administrative methods. |
 
-### Development
+The default allowlist covers `hub.list`, `accessory.list`, `accessory.search`, `characteristic.update`, `scenario.list`, `scenario.get`, `room.list` and `room.get`.
 
-For development or local modifications:
+## stdio
 
-```bash
-git clone https://github.com/shady2k/spruthub-mcp-server.git
-cd spruthub-mcp-server
-npm install
-```
+Leave `MCP_TRANSPORT` unset or set it to `stdio`. Configure the MCP host to run `spruthub-mcp-server` with the hub variables above. The process writes JSON-RPC to stdout and diagnostics to stderr. Closing the pipe, SIGINT or SIGTERM closes the hub connection.
 
-## Usage
+## Streamable HTTP
 
-### As an MCP Server
+Set `MCP_TRANSPORT=http` and point the MCP client to `/mcp`. Send `Authorization: Bearer <token>` on every MCP request. `GET /health` returns 204 while the process is listening.
 
-Add this server to your MCP client configuration. For Claude Desktop, add to your `claude_desktop_config.json`:
+| Variable | Meaning |
+| --- | --- |
+| `MCP_HTTP_TOKEN` | A separate random bearer token of at least 32 characters, using the bearer token alphabet. |
+| `MCP_HTTP_HOST` | Listen address. Default `127.0.0.1`. |
+| `MCP_HTTP_PORT` | Listen port. Default `3000`. |
+| `MCP_HTTP_ALLOWED_HOSTS` | Comma-separated hostnames without ports, required for a non-loopback bind. Default allows loopback names and addresses. Include the hostname forwarded by the proxy. |
+| `MCP_HTTP_ALLOWED_ORIGINS` | Comma-separated exact Origin values, including scheme and port if present. By default all supplied origins are rejected. Requests without Origin are allowed. |
 
-#### Using npm package (recommended):
-```json
-{
-  "mcpServers": {
-    "spruthub-mcp-server": {
-      "command": "npx",
-      "args": [
-        "spruthub-mcp-server@1.3.9"
-      ],
-      "env": {
-        "SPRUTHUB_WS_URL": "ws://192.168.0.100/spruthub",
-        "SPRUTHUB_EMAIL": "your_email@example.com",
-        "SPRUTHUB_PASSWORD": "your_password",
-        "SPRUTHUB_SERIAL": "AAABBBCCCDDDEEEF"
-      }
-    }
-  }
-}
-```
+Use a private listener behind a TLS reverse proxy for remote clients. The endpoint limits bodies to 64 KiB, allows 120 MCP requests per minute per process (including failed authentication), and serves up to 16 MCP requests concurrently. The service shares one hub connection. SIGINT and SIGTERM stop HTTP and close that connection.
 
-#### For local development:
-```json
-{
-  "mcpServers": {
-    "spruthub-mcp-server": {
-      "command": "node",
-      "args": ["/path/to/spruthub-mcp-server/src/index.js"],
-      "env": {
-        "SPRUTHUB_WS_URL": "ws://192.168.0.100/spruthub",
-        "SPRUTHUB_EMAIL": "your_email@example.com", 
-        "SPRUTHUB_PASSWORD": "your_password",
-        "SPRUTHUB_SERIAL": "AAABBBCCCDDDEEEF"
-      }
-    }
-  }
-}
-```
+## Tools
 
-**Note:** Replace the environment variables with your actual Spruthub server details:
-- `SPRUTHUB_WS_URL`: WebSocket URL of your Spruthub server
-- `SPRUTHUB_EMAIL`: Your Spruthub account email  
-- `SPRUTHUB_PASSWORD`: Your Spruthub account password
-- `SPRUTHUB_SERIAL`: Your Spruthub hub serial number
-
-**Security Best Practice:** For sensitive values like `SPRUTHUB_PASSWORD`, consider using your system's environment variables instead of hardcoding them in the config file:
-
-```json
-{
-  "mcpServers": {
-    "spruthub-mcp-server": {
-      "command": "npx",
-      "args": ["spruthub-mcp-server@1.3.9"],
-      "env": {
-        "SPRUTHUB_WS_URL": "ws://192.168.0.100/spruthub",
-        "SPRUTHUB_EMAIL": "your_email@example.com",
-        "SPRUTHUB_PASSWORD": "$SPRUTHUB_PASSWORD",
-        "SPRUTHUB_SERIAL": "AAABBBCCCDDDEEEF"
-      }
-    }
-  }
-}
-```
-
-Then set the password in your system environment:
-```bash
-export SPRUTHUB_PASSWORD="your_actual_password"
-```
-
-### Available Tools
-
-This server provides three core tools that give you access to the complete Spruthub JSON-RPC API:
-
-#### `spruthub_list_methods`
-Discover all available Spruthub API methods with their descriptions and categories.
-
-Parameters:
-- `category` (optional): Filter methods by category (`hub`, `accessory`, `scenario`, `room`, `system`)
-
-**Example usage:** Start here to explore what's available in your Spruthub system.
-
-#### `spruthub_get_method_schema`
-Get detailed schema information for any API method, including parameters, return types, and examples.
-
-Parameters:
-- `methodName` (required): The method name to get schema for (e.g., `accessory.search`, `characteristic.update`)
-
-**Important:** Always call this tool before using `spruthub_call_method` to understand the exact parameter structure required.
-
-#### `spruthub_call_method`
-Execute any Spruthub JSON-RPC API method with the provided parameters.
-
-Parameters:
-- `methodName` (required): The API method to call
-- `parameters` (optional): Method parameters as defined in the method's schema
-
-**Critical:** You MUST call `spruthub_get_method_schema` first to understand the parameter structure. Never guess parameters.
-
-### Common Workflows
-
-1. **Explore your system:**
-   ```
-   spruthub_list_methods → spruthub_get_method_schema → spruthub_call_method
-   ```
-
-2. **Control devices:**
-   ```
-   spruthub_get_method_schema(methodName: "characteristic.update")
-   → spruthub_call_method(methodName: "characteristic.update", parameters: {...})
-   ```
-
-3. **Browse by category:**
-   ```
-   spruthub_list_methods(category: "accessory") → Get device-related methods
-   spruthub_list_methods(category: "scenario") → Get automation methods
-   ```
-
-## Efficient API Usage
-
-The schema-based approach provides efficient access to Spruthub functionality:
-
-### Recommended Workflow
-1. **Discovery Phase**: Use `spruthub_list_methods` to explore available functionality
-2. **Schema Phase**: Use `spruthub_get_method_schema` to understand method requirements  
-3. **Execution Phase**: Use `spruthub_call_method` with proper parameters
-
-### Best Practices
-- **Filter by category** when exploring: Use `category` parameter in `spruthub_list_methods`
-- **Always get schema first**: Never guess API parameters - use `spruthub_get_method_schema`
-- **Use specific methods**: The API provides targeted methods for efficient operations
-- **Check method categories**: 
-  - `hub` - Hub management and status
-  - `accessory` - Device discovery and control  
-  - `scenario` - Automation and scenes
-  - `room` - Room management
-  - `system` - System administration
-
-### Schema-Driven Development
-Each API method includes:
-- Complete parameter specifications
-- Return type definitions  
-- Usage examples
-- REST API mapping (where available)
-- Category classification
+- `spruthub_list_methods` lists enabled methods. It accepts an optional `category`.
+- `spruthub_get_method_schema` shows the schema for an enabled `methodName`.
+- `spruthub_call_method` takes `methodName` and optional `parameters`. Consult the method schema first. Hub rejections, validation failures and connection errors return MCP tool errors.
 
 ## Development
 
-```bash
-# Install dependencies
-npm install
-
-# Run in development mode with auto-reload
-npm run dev
-
-# Run linting
-npm run lint
-
-# Fix linting issues
-npm run lint:fix
-```
-
-## Environment Variables
-
-### Connection Settings
-- `LOG_LEVEL`: Set logging level (default: 'info')
-- `SPRUTHUB_WS_URL`: WebSocket URL for Spruthub server (required if auto-connecting)
-- `SPRUTHUB_EMAIL`: Email for authentication (required if auto-connecting)
-- `SPRUTHUB_PASSWORD`: Password for authentication (required if auto-connecting)
-- `SPRUTHUB_SERIAL`: Device serial number (required if auto-connecting)
-
-### Logging Settings  
-- `LOG_LEVEL`: Set logging level (`info`, `debug`, `warn`, `error`) (default: 'info')
-
-## License
-
-MIT
+Run `npm ci`, `npm run lint` and `npm test -- --runInBand`. Integration tests launch the process with both transports and use a local WebSocket peer in place of a physical hub.
